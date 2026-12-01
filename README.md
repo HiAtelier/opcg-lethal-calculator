@@ -2,9 +2,9 @@
 
 リーサルの場面で、**ドン!!の配り方とアタックの順番**ごとに、相手が守るのに必要な手札（要求値）やリーサルの成功率を計算するツールです。
 
-**Web で使う**: https://hikaruy358.github.io/opcg-lethal-calculator/ （スマホのブラウザでも使えます。インストールや登録は不要です）
+**Web で使う**: https://hiatelier.github.io/opcg-lethal-calculator/ （スマホのブラウザでも使えます。インストールや登録は不要です）
 
-感想・要望・不具合の報告は [Issues](https://github.com/HikaruY358/opcg-lethal-calculator/issues) へお願いします。
+感想・要望・不具合の報告は [Issues](https://github.com/HiAtelier/opcg-lethal-calculator/issues) へお願いします。
 
 ## モード
 
