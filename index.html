@@ -1,0 +1,1306 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>リーサル計算機 — ドン!!配分と相手の要求値</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e2e0da;
+    --accent: #b3261e; --ok: #1e7a46; --warn: #a15c00; --chip: #f0eee9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --panel: #1f1f22; --ink: #ececee; --muted: #9a9aa2; --line: #33333a;
+            --accent: #ff6b5e; --ok: #4cc485; --warn: #e0a040; --chip: #2a2a2f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.6 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  label, .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+  label.rnd { display: inline-flex; gap: 4px; margin: 0; font-size: 13px; color: var(--muted); }
+  input:disabled { opacity: .45; }
+  input[type=number], input[type=text], select {
+    font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 8px; width: 110px; }
+  input[type=text] { width: 120px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: inherit;
+           border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); padding: 8px 18px; font-weight: 600; }
+  .row-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .hint { font-size: 12px; color: var(--muted); }
+  #results { margin-top: 16px; }
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .stat { background: var(--chip); border-radius: 8px; padding: 10px 14px; min-width: 150px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--muted); }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 9px; margin: 1px 2px; font-size: 13px; white-space: nowrap; }
+  .chip.don { font-weight: 600; }
+  .chip.leader { border: 1px solid var(--accent); }
+  tr.leader-row td { background: var(--chip); }
+  .tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 4px; white-space: nowrap; }
+  .tag.ok { color: var(--ok); border: 1px solid var(--ok); }
+  .tag.warn { color: var(--warn); border: 1px solid var(--warn); }
+  .tag.no { color: var(--muted); border: 1px solid var(--line); }
+  tr.pattern { cursor: pointer; }
+  tr.pattern:hover { background: var(--chip); }
+  tr.detail td { background: var(--bg); padding: 10px 12px; }
+  .detail-table td, .detail-table th { border-bottom: 1px dashed var(--line); padding: 4px 6px; }
+  .act-block { color: var(--warn); font-weight: 600; }
+  .act-counter { color: var(--accent); font-weight: 600; }
+  .act-take { color: var(--muted); }
+  .best { outline: 2px solid var(--accent); outline-offset: -2px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  .small { font-size: 12px; color: var(--muted); }
+  .seq { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+  .seq .arrow { color: var(--muted); font-size: 12px; }
+  h3 { font-size: 13px; margin: 14px 0 6px; }
+  .tabs { display: flex; gap: 6px; margin: 0 0 8px; flex-wrap: wrap; }
+  .tabs button { padding: 6px 14px; }
+  .tabs button.on { background: var(--ink); color: var(--panel); border-color: var(--ink); font-weight: 600; }
+  body:not(.mode-list) .only-list,
+  body:not(.mode-unknown) .only-unknown,
+  body:not(.mode-pattern) .only-pattern,
+  body.mode-list .only-deck,
+  body.mode-unknown .not-unknown,
+  body:not(.mode-practice) .only-practice,
+  body.mode-practice .not-practice { display: none !important; }
+  .deck-grid { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 10px; align-items: center; }
+  .deck-grid .head { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .deck-grid input { width: 70px; }
+  input.don-in, input.ord-in { width: 56px; }
+  .warn-box { color: var(--warn); font-size: 13px; margin: 6px 0; }
+  .progress { height: 8px; background: var(--chip); border-radius: 4px; overflow: hidden; margin: 8px 0; }
+  .progress > div { height: 100%; background: var(--accent); width: 0; transition: width .1s; }
+  .rate { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .approx { font-size: 11px; color: var(--muted); }
+
+  /* ---- 改行: 日本語を文節で折り返す（Chrome 119+）。数値・見出し・タグは折り返さない ---- */
+  body { word-break: auto-phrase; }
+  .chip, .tag, th, td.num, td.rowname, .seq .step { white-space: nowrap; }
+  .seq .step { display: inline-flex; align-items: center; gap: 2px; }
+  /* ---- アタックの順番のリスト（1行＝1アタック） ---- */
+  .alist { list-style: none; margin: 6px 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-width: 640px; background: var(--panel); }
+  .alist > li { display: grid; grid-template-columns: 1.6em 1fr auto 3.4em; gap: 2px 8px; align-items: baseline;
+                padding: 7px 10px; border-top: 1px solid var(--line); }
+  .alist > li:first-child { border-top: 0; }
+  .alist > li.leader { background: var(--chip); }
+  .alist .no { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .alist .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+  .alist .nm { white-space: nowrap; }
+  .alist .fx { font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .alist .pw { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+  .alist .dn { text-align: right; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .alist .sub { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13px; }
+  .alist .sub > span { white-space: nowrap; }
+  .alist .sub .k { color: var(--muted); font-size: 12px; margin-right: 3px; }
+
+  /* ---- 数値入力の −／＋ ボタン（スマホでは数値の矢印が出ないため） ---- */
+  button, select, input { touch-action: manipulation; }
+  input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+  input[type=number]::-webkit-inner-spin-button,
+  input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .stepper { display: inline-flex; align-items: stretch; vertical-align: middle; white-space: nowrap; }
+  .stepper input[type=number] { width: 3.2em !important; text-align: center; border-radius: 0; padding: 4px 2px; }
+  .stepper.wide input[type=number] { width: 4.6em !important; }
+  .stepper button { width: 32px; padding: 0; font-weight: 700; font-size: 17px; line-height: 1; }
+  .stepper button:first-child { border-radius: 6px 0 0 6px; border-right: 0; }
+  .stepper button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+  .stepper:has(input:disabled) button { opacity: .35; cursor: default; }
+  /* 選択肢（ラジオ）をボタン風に */
+  .radio-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 6px 0; }
+  .radio-row .opts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .radio-row .opts label { display: inline-flex; gap: 4px; margin: 0; padding: 4px 12px; border: 1px solid var(--line);
+                           border-radius: 999px; background: var(--chip); cursor: pointer; }
+  .radio-row .opts label:has(input:checked) { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .radio-row .opts input { margin: 0; accent-color: var(--accent); }
+  .range { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+
+  /* ---- 縦長の画面（スマホ） ---- */
+  @media (max-width: 600px) {
+    main { padding: 16px 10px 48px; }
+    h1 { font-size: 20px; }
+    section { padding: 12px; }
+    input[type=number], input[type=text], select { font-size: 16px; }
+    select { width: auto; max-width: 100%; }
+    .grid { grid-template-columns: 1fr !important; }
+    label, .row { flex-wrap: wrap; }
+    label > :last-child, .row > :last-child { margin-left: auto; }
+    .stepper button { width: 38px; min-height: 36px; }
+    .tabs button { flex: 1 1 40%; padding: 8px 6px; }
+    .radio-row .opts { justify-content: flex-start; }
+    .stat { min-width: 0; flex: 1 1 40%; }
+    .deck-grid { gap: 6px 6px; }
+    .deck-grid > span:not(.stepper) { font-size: 13px; }
+    .deck-grid .stepper button { width: 30px; }
+    .deck-grid .stepper input[type=number] { width: 2.4em !important; }
+    /* 入力する表は、1行を1枚のカードにする */
+    table.stack-table thead { display: none; }
+    table.stack-table tr { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px;
+                           padding: 10px 8px; border-bottom: 1px solid var(--line); }
+    table.stack-table td { display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+                           border: 0; padding: 0; background: none !important; text-align: left; }
+    table.stack-table td[data-label]:not([data-label=""])::before { content: attr(data-label); font-size: 11px; color: var(--muted); }
+    table.stack-table td.full { flex: 1 1 100%; }
+    table.stack-table td.grow { flex: 1 1 auto; }
+    #attackers tr.leader-row { background: var(--chip); border-radius: 8px; }
+    #attackers .name { width: 100%; }
+    #attackers td.c-name { flex: 1 1 60%; }
+    #attackers td.c-name { order: 1; } #attackers td.c-act { order: 2; margin-left: auto; }
+    #attackers td.c-power { order: 3; } #attackers td.c-don { order: 4; } #attackers td.c-ord { order: 5; }
+    #attackers td.c-check { order: 6; }
+    #attackers td.c-act .del { width: 38px; height: 36px; }
+    #attackers td.c-act .attacks { width: 22px; height: 22px; }
+    #attackers td.c-check { flex-direction: row; align-items: center; gap: 4px; }
+    #attackers td.c-check::before { order: 2; font-size: 12px !important; }
+    #attackers td.c-check input { width: 20px; height: 20px; }
+    table.stack-table td.idx { font-weight: 700; color: var(--muted); }
+    table.stack-table td:has(> .seq) { flex: 1 1 100%; }
+    table.stack-table tr.detail { padding: 0; border: 0; }
+    table.stack-table tr.detail > td { flex: 1 1 100%; display: block; padding: 8px; }
+    table.stack-table tr.detail[hidden] { display: none; }
+    th br { display: none; }
+    /* 結果の表のカードは、数値を3列にそろえる */
+    #results table.stack-table > tbody > tr:not(.detail), #pResult table.stack-table > tbody > tr, #pStats table.stack-table > tbody > tr {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; align-items: start; }
+    #results table.stack-table td.idx, #pResult table.stack-table td.idx { grid-column: 1 / -1; }
+    table.stack-table td.full, table.stack-table td:has(> .seq) { grid-column: 1 / -1; }
+    table.stack-table td:empty { display: none; }
+    #pStatsTable td:first-child { grid-column: 1 / -1; font-weight: 600; }
+    #pStatsTable td:first-child::before { display: none; }
+    /* 残りの表は横にスクロール */
+    #results table:not(.stack-table), #pResult table:not(.stack-table), #pQuestion table:not(.stack-table) {
+      display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  }
+</style>
+</head>
+<body class="mode-list">
+<main>
+  <h1>リーサル計算機</h1>
+  <p class="lead">盤面を入力すると、ドン!!の配り方とアタックの順番ごとに、相手が守るために必要な手札（要求値）やリーサル成功率を計算します。</p>
+
+  <div class="tabs" id="tabs">
+    <button data-mode="list" class="on">一覧（最悪ケース）</button>
+    <button data-mode="unknown">手札未知（成功率）</button>
+    <button data-mode="pattern">パターン指定（要求値）</button>
+    <button data-mode="practice">練習</button>
+  </div>
+  <p class="hint only-list">相手の手札が「相手にとって理想」（全部が最大カウンター）だった場合に、相手に最も多くの手札を要求できる配り方・順番を探します。</p>
+  <p class="hint only-unknown">相手の手札の枚数は分かるが中身は分からない場合に、デッキ構成から確率を出し、リーサル成功率の高い配り方・順番を探します。</p>
+  <p class="hint only-pattern">自分で決めたドン!!の配り方と順番に対して、相手が守るのに必要な手札の枚数と合計カウンター値を表示します。</p>
+  <p class="hint only-practice">ランダムな盤面が出題されます。アタック側はドン!!の配り方と順番を答えます（判断軸: 値軸＝リーサルの成功率／枚数軸＝相手が守るのに要る手札の枚数／両軸）。相手側は手札を無駄にしない守り方を答えます。</p>
+
+  <section class="only-practice">
+    <h2>出題設定</h2>
+    <div class="radio-row"><span>形式</span><span class="opts"><label><input type="radio" name="pKind" value="attack" checked> アタック側</label><label><input type="radio" name="pKind" value="defense"> 相手側</label></span></div>
+    <div id="pAxisRow" class="radio-row"><span>判断軸（アタック側）</span><span class="opts"><label><input type="radio" name="pAxis" value="value" checked> 値軸（成功率）</label><label><input type="radio" name="pAxis" value="count"> 枚数軸（手札の枚数）</label><label><input type="radio" name="pAxis" value="both"> 両軸</label></span></div>
+    <p class="hint" id="pAxisHint"></p>
+    <div class="row">相手のアクティブなドン!! <span class="range"><label class="rnd"><input type="checkbox" id="pOppDonRnd"> ランダム（0〜3）</label><input id="pOppDon" type="number" min="0" max="10" value="0"></span></div>
+    <label>相手のブロッカー <select id="pBlockers"><option value="none" selected>なし</option><option value="yes">あり</option><option value="random">ランダム</option></select></label>
+    <h3>相手の盤面</h3>
+    <div class="row">相手のリーダーのパワー <span class="range"><label class="rnd"><input type="checkbox" id="pLeaderRnd"> ランダム（5000〜8000）</label><input id="pLeader" type="number" min="1000" step="1000" value="5000"></span></div>
+    <h3>こちらの盤面</h3>
+    <label>自分のリーダーのパワー <select id="pMyLeader"><option value="4000">4000</option><option value="5000" selected>5000</option><option value="6000">6000</option></select></label>
+    <label>キャラの元のパワー（1000刻みでランダム） <span class="range"><input id="pCpMin" type="number" min="1000" step="1000" value="3000"> 〜 <input id="pCpMax" type="number" min="1000" step="1000" value="7000"></span></label>
+    <div id="pPowerWarn" class="warn-box"></div>
+    <h3>こちらのキャラの効果</h3>
+    <label>ダブルアタック <select id="pAbDouble"><option value="random" selected>ランダム（約1割）</option><option value="none">なし</option><option value="always">必ずあり（1体以上）</option></select></label>
+    <label>バニッシュ <select id="pAbBanish"><option value="random" selected>ランダム（約1割）</option><option value="none">なし</option><option value="always">必ずあり（1体以上）</option></select></label>
+    <label>ブロックされない <select id="pAbUnblock"><option value="random" selected>ランダム（約1割）</option><option value="none">なし</option><option value="always">必ずあり（1体以上）</option></select></label>
+    <p class="hint">効果はキャラにだけ付きます（リーダーには付きません）。</p>
+    <div id="pDeckSection">
+    <h3>相手のデッキ構成（アタック側の成功率に使う、50枚中）</h3>
+    <p class="hint" id="pDeckUnused" style="display:none">枚数軸の問題ではデッキ構成を使いません（相手の手札はすべて最大カウンターとして考えます）。</p>
+    <div class="deck-grid" style="grid-template-columns:1fr auto">
+      <span>+2000 キャラ</span><input id="pdk-c2" type="number" min="0" value="8">
+      <span>+1000 キャラ</span><input id="pdk-c1" type="number" min="0" value="12">
+      <span>1ドンのカウンターイベント（+4000まで）</span><input id="pdk-e4" type="number" min="0" value="6">
+      <span>0ドン+3000イベント</span><input id="pdk-e3" type="number" min="0" value="0">
+      <span>カウンターなし</span><span id="pdk-c0" class="num">24</span>
+    </div>
+    <div id="pDeckWarn" class="warn-box"></div>
+    </div>
+    <p class="hint">それ以外（こちらのキャラの数（1〜5体）、配れるドン!!（3〜10枚）、相手のライフと手札（最大10枚））はランダムに決まります。</p>
+    <div class="row-actions"><button class="primary" id="pNew">新しい問題</button></div>
+  </section>
+  <section class="only-practice" id="pQuestion" style="margin-top:16px"><p class="hint">「新しい問題」を押すと出題されます。</p></section>
+  <div class="only-practice" id="pResult" style="margin-top:16px"></div>
+  <section class="only-practice" id="pStats" style="margin-top:16px"></section>
+
+  <div class="grid not-practice">
+    <section>
+      <h2>こちらの盤面</h2>
+      <table id="attackers" class="stack-table">
+        <thead><tr><th>名前</th><th class="num">元のパワー</th><th>ダブル<br>アタック</th><th>ブロック<br>されない</th><th>バニッシュ</th>
+          <th class="only-pattern">ドン!!</th><th class="only-pattern">順番</th><th>アタック</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row-actions">
+        <button id="add">＋ キャラを追加</button>
+        <button id="fillBest" class="only-pattern">最悪ケースの1位の配り方・順番を入れる</button>
+      </div>
+      <label style="margin-top:14px">配れるドン!!の枚数 <input id="don" type="number" min="0" max="20" value="6"></label>
+      <p class="hint">1行目は自分のリーダーです（削除できません。すでにアタック済み・アタックできない場合は「アタック」のチェックを外す）。キャラはアタックできる（アクティブな）ものだけを入れてください。リーダーとキャラ合わせて最大7体。</p>
+    </section>
+
+    <section>
+      <h2>相手の盤面</h2>
+      <label>リーダーのパワー <input id="leaderPower" type="number" step="1000" min="0" value="5000"></label>
+      <div class="row-actions quick" style="margin:0 0 8px;justify-content:flex-end">
+        <button data-lp="5000">5000</button><button data-lp="6000">6000</button><button data-lp="7000">7000</button><button data-lp="8000">8000</button>
+      </div>
+      <label>残りライフ <input id="life" type="number" min="0" max="10" value="1"></label>
+      <label>ブロッカーの数 <input id="blockers" type="number" min="0" max="5" value="0"></label>
+      <label>アクティブなドン!!の枚数 <input id="activeDon" type="number" min="0" max="10" value="0"></label>
+      <label class="not-unknown">0ドン+3000イベントの想定枚数 <input id="events" type="number" min="0" max="4" value="0"></label>
+      <label>手札の枚数 <input id="hand" type="number" min="0" placeholder="不明"></label>
+      <label class="only-list">並び順 <select id="sort">
+        <option value="order" selected>最善の順番での必要手札が多い順</option>
+        <option value="cards">ライフを使わない必要枚数が多い順</option>
+        <option value="nodon">相手ドン!!なしの必要枚数が多い順</option>
+      </select></label>
+      <p class="hint">相手のカウンター: ドン!!なしは1枚+2000まで。アクティブなドン!!を1枚使うと1枚で+4000まで（+3000/+4000のイベント）。<span class="not-unknown">0ドン+3000イベントは例外として枚数で指定。</span></p>
+    </section>
+  </div>
+
+  <section class="only-deck not-practice" style="margin-top:16px">
+    <h2>相手の手札の中身（確率） <span class="small only-pattern">— 手札の枚数を入れると、このパターンの成功率も出します</span></h2>
+    <div class="grid" style="grid-template-columns:1fr 1fr">
+      <div>
+        <div class="deck-grid">
+          <span class="head">種類</span><span class="head">デッキ（50枚中）</span><span class="head">分かっている手札</span>
+          <span>+2000 キャラ</span><input id="dk-c2" type="number" min="0" value="8"><input id="kn-c2" type="number" min="0" value="0">
+          <span>+1000 キャラ</span><input id="dk-c1" type="number" min="0" value="12"><input id="kn-c1" type="number" min="0" value="0">
+          <span>1ドンのカウンターイベント（+4000まで）</span><input id="dk-e4" type="number" min="0" value="6"><input id="kn-e4" type="number" min="0" value="0">
+          <span>0ドン+3000イベント</span><input id="dk-e3" type="number" min="0" value="0"><input id="kn-e3" type="number" min="0" value="0">
+          <span>カウンターなし</span><span id="dk-c0" class="num">24</span><input id="kn-c0" type="number" min="0" value="0">
+        </div>
+        <div id="deckWarn" class="warn-box"></div>
+      </div>
+      <div class="hint">
+        <p style="margin-top:0">手札のうち中身が分かっていないカードと、相手のライフは、「デッキ − 分かっている手札」の山からランダムに引いたものとして計算します。</p>
+        <p>相手は自分の手札・ライフの中身と、こちらの配り方・順番を知ったうえで最善の守り方をする前提です。そのため成功率は<b>控えめな見積もり</b>になります（実戦ではもう少し高いことが多い）。</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="row-actions not-practice" style="margin-top:16px">
+    <button class="primary" id="run">計算する</button>
+  </div>
+
+  <div id="results" class="not-practice"></div>
+
+  <details class="not-practice">
+    <summary>計算のしかた</summary>
+    <ul class="hint">
+      <li>アタックはすべて相手リーダーへ。攻撃パワー ≧ リーダーパワーで成功（同じパワーなら攻撃側の勝ち）。</li>
+      <li>1回のアタックを止めるのに必要なカウンター値 ＝ 攻撃パワー − 相手リーダーのパワー ＋ 1000。カウンターはアタックごとに出すので、余りは無駄になります。相手リーダーが6000なら、6000のアタックは+1000、7000は+2000で止まります（相手リーダーのパワーが上がるほど同じアタックの価値は下がる）。</li>
+      <li>相手リーダーのパワー未満のアタックは、何もしなくても止まるので数に入りません（相手リーダー7000なら、ドン!!なしの5000/6000のアタックは打点になりません）。</li>
+      <li>自分のリーダーもアタッカーの1体として、ドン!!の配り方と順番の計算に入ります。出来上がるアタックのパワーが同じになる配り方は1つにまとめています。</li>
+      <li>ブロッカー1体でアタック1回をタダで止められます（ブロックされないアタックは除く）。</li>
+      <li>相手は、アタックの順番と各アタックのパワーを知っている前提で、受ける／ブロック／カウンターの組み合わせをすべて試し、最善の守り方を選びます。止められる軽いアタックをあえて受ける守り方も含みます。</li>
+      <li>ライフで受けたカードは手札に加わり、<b>それより後のアタック</b>のカウンターに使えます。バニッシュのアタックで受けたライフは手札に加わりません。</li>
+      <li>相手のライフが0の状態でダメージが通ればリーサルです。ダブルアタックはライフを2枚減らしますが、残りライフより多くは減らせません。<b>相手のライフが1枚のときにダブルアタックが通っても、ライフが0になるだけで勝ちにはなりません</b>（公式Q&A）。ダブルアタックはライフが2枚以上あるうちに当てると効果があります。</li>
+      <li><b>一覧（最悪ケース）・パターン指定</b>: 相手のカウンターは、手札1枚につきドン!!なしなら+2000まで、アクティブなドン!!を1枚使えば+4000まで、0ドン+3000イベント（指定した枚数まで）なら+3000。手札もライフで受けたカードも、すべてカウンターとして使える前提です。「確定」は、それでも守れない状態です。</li>
+      <li><b>合計カウンター値</b>: 相手が止めたアタックの「止めるのに必要なカウンター値」の合計です。カードの端数による無駄は含みません。</li>
+      <li><b>手札未知（成功率）</b>: 手札の中身の分からないカードとライフを、デッキ構成から非復元抽出したサンプル（固定シードの乱数）で何通りも試し、相手が守り切れない割合を成功率とします。まず全配り方を3つの順番×200サンプルで概算し、上位20の配り方は順番を絞り込んだうえで2000サンプルで計算し直します（±は95%の幅）。</li>
+      <li>トリガー、カウンターイベントの追加効果、リーダーや盤面の効果は計算に入れていません。実戦ではアタックの合間にドン!!を付けられますが、この計算では最初に配り方を決めて、相手もそれを知っている前提です。</li>
+    </ul>
+  </details>
+</main>
+
+<script src="lethal.js"></script>
+<script src="practice.js"></script>
+<script>
+(function () {
+  const tbody = document.querySelector('#attackers tbody');
+  const $ = (id) => document.getElementById(id);
+  const MAX_ATTACKERS = 7;
+  let mode = 'list';
+
+  /* ---------- 盤面の入力 ---------- */
+
+  function makeRow(a, isLeader) {
+    const tr = document.createElement('tr');
+    if (isLeader) tr.className = 'leader-row';
+    tr.innerHTML = `
+      <td class="c-name" data-label="名前"><input type="text" class="name"></td>
+      <td class="num c-power" data-label="元のパワー"><input type="number" class="power" step="1000" min="0"></td>
+      <td class="c-check" data-label="ダブルアタック"><input type="checkbox" class="double"></td>
+      <td class="c-check" data-label="ブロックされない"><input type="checkbox" class="unblockable"></td>
+      <td class="c-check" data-label="バニッシュ"><input type="checkbox" class="banish"></td>
+      <td class="only-pattern c-don" data-label="ドン!!"><input type="number" class="don-in" min="0" value="0"></td>
+      <td class="only-pattern c-ord" data-label="順番"><input type="number" class="ord-in" min="1"></td>
+      <td class="c-act" data-label="${isLeader ? 'アタック' : ''}">${isLeader ? '<input type="checkbox" class="attacks" checked title="アタックする">' : '<button class="del" title="削除">×</button>'}</td>`;
+    tr.querySelector('.name').value = a.name;
+    tr.querySelector('.power').value = a.power;
+    tr.querySelector('.ord-in').value = tbody.children.length + 1;
+    if (!isLeader) tr.querySelector('.del').onclick = () => { tr.remove(); renumber(); };
+    tbody.appendChild(tr);
+  }
+  function renumber() {
+    [...tbody.children].forEach((tr, i) => { tr.querySelector('.ord-in').value = i + 1; });
+  }
+  function addRow(a) {
+    if (tbody.children.length >= MAX_ATTACKERS) return;
+    makeRow(a || { name: 'キャラ' + String.fromCharCode(64 + tbody.children.length), power: 5000 }, false);
+  }
+  makeRow({ name: 'リーダー', power: 5000 }, true);
+  addRow({ name: 'キャラA', power: 5000 });
+  addRow({ name: 'キャラB', power: 6000 });
+  $('add').onclick = () => addRow();
+  document.querySelectorAll('.quick button[data-lp]').forEach((b) => {
+    b.onclick = () => { $('leaderPower').value = b.dataset.lp; run(); };
+  });
+
+  const num = (id, min) => Math.max(min, Number($(id).value) || 0);
+  const attackingRows = () => [...tbody.children]
+    .filter((tr) => !tr.classList.contains('leader-row') || tr.querySelector('.attacks').checked);
+
+  function readInputs() {
+    const rows = attackingRows();
+    const attackers = rows.map((tr) => ({
+      leader: tr.classList.contains('leader-row'),
+      name: tr.querySelector('.name').value || '?',
+      power: Number(tr.querySelector('.power').value) || 0,
+      double: tr.querySelector('.double').checked,
+      unblockable: tr.querySelector('.unblockable').checked,
+      banish: tr.querySelector('.banish').checked,
+    }));
+    const handRaw = $('hand').value.trim();
+    const opp = {
+      leaderPower: Number($('leaderPower').value) || 0,
+      life: num('life', 0),
+      blockers: num('blockers', 0),
+      activeDon: num('activeDon', 0),
+      events: num('events', 0),
+      hand: handRaw === '' ? undefined : Math.max(0, Number(handRaw)),
+    };
+    return { rows, attackers, don: num('don', 0), opp, sort: $('sort').value };
+  }
+
+  function readDeck() {
+    const deck = { size: 50, c2: num('dk-c2', 0), c1: num('dk-c1', 0), e4: num('dk-e4', 0), e3: num('dk-e3', 0) };
+    const known = [num('kn-c0', 0), num('kn-c1', 0), num('kn-c2', 0), num('kn-e3', 0), num('kn-e4', 0)];
+    return { deck, known };
+  }
+
+  function checkDeck() {
+    const { deck, known } = readDeck();
+    const c0 = deck.size - deck.c1 - deck.c2 - deck.e3 - deck.e4;
+    $('dk-c0').textContent = c0;
+    const warns = [];
+    if (c0 < 0) warns.push('デッキの合計が50枚を超えています。');
+    const handRaw = $('hand').value.trim();
+    const kt = known.reduce((a, b) => a + b, 0);
+    if (handRaw !== '' && kt > Number(handRaw)) warns.push('分かっている手札が手札の枚数を超えています。');
+    const deckCounts = [c0, deck.c1, deck.c2, deck.e3, deck.e4];
+    if (known.some((k, t) => k > deckCounts[t])) warns.push('分かっている手札が、デッキのその種類の枚数を超えています。');
+    $('deckWarn').textContent = warns.join(' ');
+    return warns.length === 0;
+  }
+  document.querySelectorAll('.deck-grid input, #hand').forEach((el) => el.addEventListener('input', checkDeck));
+
+  /* ---------- 表示の部品 ---------- */
+
+  const fmt = (n) => n.toLocaleString('ja-JP');
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const pct = (x) => (x * 100).toFixed(1) + '%';
+
+  function verdict(r, opp) {
+    if (!r.lethalPotential) return '<span class="tag no">打点不足</span>';
+    if (opp.hand === undefined) return '';
+    if (r.guaranteed) return '<span class="tag ok">確定</span>';
+    if (r.needsLifeCards) return '<span class="tag warn">受けたライフ次第</span>';
+    return '<span class="tag no">守られる</span>';
+  }
+
+  const attackChip = (a) =>
+    `<span class="chip${a.leader ? ' leader' : ''}">${a.leader ? '👑 ' : ''}${esc(a.name)} <b>${fmt(a.power)}</b>${a.don ? `（ドン${a.don}）` : ''}${a.damage === 2 ? ' DA' : ''}${a.banish ? ' 🚫' : ''}</span>`;
+
+  // 表の中の短い順番の表示（→ は次のアタックとくっつけて、行末に取り残さない）
+  function seqHtml(seq) {
+    return '<span class="seq">' + seq.map((a, i) => (i ? `<span class="step"><span class="arrow">→</span>${attackChip(a)}</span>` : attackChip(a))).join('') + '</span>';
+  }
+
+  // アタックの順番のリスト（1行＝1アタック）。sub(a, i) で2行目（対応など）を足せる
+  const fxTags = (a) => [a.damage === 2 || a.double ? 'DA' : '', a.unblockable ? 'ブロック不可' : '', a.banish ? 'バニッシュ' : '']
+    .filter(Boolean).map((t) => `<span class="fx">${t}</span>`).join('');
+  function attackListHtml(seq, sub) {
+    return '<ol class="alist">' + seq.map((a, i) => `<li${a.leader ? ' class="leader"' : ''}>
+      <span class="no">${i + 1}</span><span class="who"><span class="nm">${a.leader ? '👑 ' : ''}${esc(a.name)}</span>${fxTags(a)}</span>
+      <span class="pw">${fmt(a.power)}</span><span class="dn">${a.don ? 'ドン' + a.don : ''}</span>
+      ${sub ? `<div class="sub">${sub(a, i)}</div>` : ''}</li>`).join('') + '</ol>';
+  }
+  const kv = (k, v) => `<span><span class="k">${k}</span>${v}</span>`;
+  const reqText = (a) => (a.passesFree ? '届かない' : '+' + fmt(a.reqValue));
+
+  // 1手ずつの流れ（相手の手札の推移つき）
+  function stepsHtml(defense, startHand) {
+    let hand = startHand;
+    const rows = defense.steps.map((st, i) => {
+      const a = st.attack;
+      let act, cost = '';
+      const before = hand;
+      if (st.act === 'free') act = '<span class="act-take">止まる（リーダーパワー未満）</span>';
+      else if (st.act === 'block') act = '<span class="act-block">ブロック</span>';
+      else if (st.act === 'take') {
+        const tk = st.taken !== undefined ? st.taken : a.damage; // 実際に減ったライフ
+        const gain = a.banish ? 0 : tk;
+        act = `<span class="act-take">受ける（ライフ−${tk}${a.banish ? '、バニッシュで手札+0' : `、手札+${gain}`}）</span>`;
+        hand += gain;
+      } else {
+        const parts = [];
+        if (st.don) parts.push(`ドン!!${st.don}枚`);
+        if (st.ev) parts.push(`0ドン+3000×${st.ev}`);
+        act = `<span class="act-counter">カウンター ${st.cards}枚</span>`;
+        cost = parts.join('・');
+        hand -= st.cards;
+      }
+      return kv('止めるのに', reqText(a)) + `<span>${act}${cost ? ` <span class="small">${cost}</span>` : ''}</span>` + kv('相手の手札', `${before} → ${hand}`);
+    });
+    return attackListHtml(defense.steps.map((st) => st.attack), (a, i) => rows[i]);
+  }
+
+  const counterValue = (d) => d.steps.reduce((s, st) => s + (st.act === 'counter' ? st.attack.reqValue : 0), 0);
+
+  function worstDetailHtml(r, opp, i, title) {
+    if (!r.lethalPotential) {
+      return `<p class="hint">アタックがすべて通っても、ライフ${opp.life}を削り切ってとどめを刺すことができません（ライフ0の状態でもう1回ダメージを通す必要があります。ダブルアタックはライフ1のときは1点分にしかなりません）。</p>`;
+    }
+    const d = r.bestOrder.defense;
+    const start = opp.hand !== undefined ? opp.hand : d.hand;
+    const startNote = opp.hand !== undefined ? `相手の手札${opp.hand}枚から開始` : `相手が最低限必要な手札${d.hand}枚から開始`;
+    return `<h3>${title || '最善の順番と相手の最善の守り方'}（${startNote}）</h3>
+      ${stepsHtml(d, start)}
+      <p class="hint">相手が使う合計: 手札${d.cards}枚（うちライフで得た分も含む）・合計カウンター値+${fmt(counterValue(d))}・ドン!!${d.don}枚${d.ev ? `・0ドン+3000×${d.ev}` : ''}・ブロック${d.steps.filter((s) => s.act === 'block').length}回・ライフで${d.damageTaken}点受ける。</p>
+      <div class="row-actions"><button class="orders" data-i="${i}">ほかの順番も見る</button></div>
+      <div class="order-list" data-for="${i}"></div>`;
+  }
+
+  function orderListHtml(r, opp) {
+    const rows = Lethal.orderTable(r.attacks, opp);
+    const LIMIT = 30;
+    let html = `<table class="detail-table stack-table"><thead><tr><th>#</th><th>順番</th><th class="num">必要手札</th><th class="num">使う手札の合計</th></tr></thead><tbody>`;
+    rows.slice(0, LIMIT).forEach((o, k) => {
+      html += `<tr><td>${k + 1}</td><td>${seqHtml(o.seq)}</td><td class="num">${o.defense.hand}</td><td class="num">${o.defense.cards}</td></tr>`;
+    });
+    html += '</tbody></table>';
+    if (rows.length > LIMIT) html += `<p class="hint">上位${LIMIT}通りを表示（全${rows.length}通り、最少は${rows[rows.length - 1].defense.hand}枚）。</p>`;
+    return html;
+  }
+
+  /* ---------- 一覧（最悪ケース） ---------- */
+
+  let last = null;
+
+  function runList() {
+    const { attackers, don, opp, sort } = readInputs();
+    const out = $('results');
+    const t0 = performance.now();
+    const results = Lethal.solve(attackers, don, opp, sort);
+    const ms = Math.round(performance.now() - t0);
+    last = { kind: 'list', results, opp };
+    const best = results[0];
+
+    const statHand = opp.hand === undefined ? '' : `<div class="stat"><b>${opp.hand}枚</b><span>相手の手札</span></div>`;
+    let html = `<div class="summary">
+      <div class="stat"><b>${best.lethalPotential ? best.handBest + '枚' : '—'}</b><span>最効率の要求手札（最善の順番）</span></div>
+      <div class="stat"><b>${best.lethalPotential ? best.cards + '枚' : '—'}</b><span>同・ライフを使わない場合</span></div>
+      <div class="stat"><b>${best.lethalPotential ? '+' + fmt(best.value) : '—'}</b><span>同・合計カウンター値</span></div>
+      <div class="stat"><b>${best.lethalPotential ? best.cardsNoDon + '枚' : '—'}</b><span>同・相手がドン!!を使えない場合</span></div>
+      ${statHand}
+      <div class="stat"><b>${results.length}通り</b><span>配り方（${ms}ms）</span></div>
+    </div>`;
+
+    html += `<section><h2>配り方ごとの要求値（行をクリックで詳細）</h2>
+      <table class="stack-table"><thead><tr><th>#</th><th>最善の順番</th>
+        <th class="num">最善の順番での<br>必要手札</th><th class="num">弱い順 /<br>強い順</th>
+        <th class="num">ライフを<br>使わない</th><th class="num">合計<br>カウンター値</th><th class="num">相手ドン!!<br>なし</th><th>判定</th></tr></thead><tbody>`;
+    const LIMIT = 200;
+    results.slice(0, LIMIT).forEach((r, i) => {
+      const seq = r.lethalPotential ? r.bestOrder.seq : r.attacks;
+      html += `<tr class="pattern${i === 0 ? ' best' : ''}" data-i="${i}">
+        <td>${i + 1}</td><td>${seqHtml(seq)}</td>
+        <td class="num"><b>${r.handBest}</b></td><td class="num">${r.handWeakFirst} / ${r.handStrongFirst}</td>
+        <td class="num">${r.cards}</td><td class="num">+${fmt(r.value)}</td><td class="num">${r.cardsNoDon}</td>
+        <td>${verdict(r, opp)}</td></tr>
+        <tr class="detail" data-for="${i}" ${i === 0 ? '' : 'hidden'}><td colspan="8">${i === 0 ? worstDetailHtml(r, opp, i) : ''}</td></tr>`;
+    });
+    html += '</tbody></table>';
+    if (results.length > LIMIT) html += `<p class="hint">上位${LIMIT}通りを表示しています（全${results.length}通り）。</p>`;
+    html += '<p class="hint">単位は「相手の手札の枚数」。「最善の順番での必要手札」は、ライフで受けたカードも後のアタックに使える前提で、相手が最初に持っている必要がある枚数です。「合計カウンター値」は、ライフを使わない場合の最善の守り方で止めるアタックの必要値の合計です。</p></section>';
+    out.innerHTML = html;
+  }
+
+  /* ---------- 手札未知（成功率） ---------- */
+
+  let job = 0;
+
+  function runUnknown() {
+    const { attackers, don, opp } = readInputs();
+    const out = $('results');
+    if (opp.hand === undefined) { out.innerHTML = '<p class="warn-box">手札未知モードでは「手札の枚数」を入れてください。</p>'; return; }
+    if (!checkDeck()) { out.innerHTML = '<p class="warn-box">相手の手札の中身の入力を確認してください。</p>'; return; }
+    const { deck, known } = readDeck();
+    let gen;
+    try {
+      gen = Lethal.solveUnknown(attackers, don, opp, deck, known, {});
+    } catch (e) { out.innerHTML = `<p class="warn-box">${esc(e.message)}</p>`; return; }
+    const my = ++job;
+    const t0 = performance.now();
+    out.innerHTML = '<p class="hint" id="progText">計算中…</p><div class="progress"><div id="progBar"></div></div>';
+    const step = () => {
+      if (my !== job) return; // 新しい計算が始まった
+      const until = performance.now() + 40;
+      let x;
+      try {
+        while (performance.now() < until) {
+          x = gen.next();
+          if (x.done) break;
+        }
+      } catch (e) { out.innerHTML = `<p class="warn-box">${esc(e.message)}</p>`; return; }
+      if (x && x.done) { renderUnknown(x.value, opp, deck, known, Math.round(performance.now() - t0)); return; }
+      if (x && x.value) {
+        const v = x.value;
+        const frac = v.phase === 1 ? 0.4 * v.done / v.total : 0.4 + 0.6 * v.done / v.total;
+        $('progBar').style.width = (frac * 100).toFixed(0) + '%';
+        $('progText').textContent = v.phase === 1 ? `概算中… ${v.done}/${v.total} 通り` : `上位の配り方を精密計算中… ${v.done}/${v.total}`;
+      }
+      setTimeout(step, 0);
+    };
+    setTimeout(step, 0);
+  }
+
+  function renderUnknown(results, opp, deck, known, ms) {
+    last = { kind: 'unknown', results, opp };
+    const best = results[0];
+    const kt = known.reduce((a, b) => a + b, 0);
+    let html = `<div class="summary">
+      <div class="stat"><b>${best.unknown.stage ? pct(best.unknown.rate) : '—'}</b><span>最も高いリーサル成功率</span></div>
+      <div class="stat"><b>${opp.hand}枚</b><span>相手の手札（うち分かっている${kt}枚）</span></div>
+      <div class="stat"><b>${deck.c2 + deck.c1 + deck.e4 + deck.e3}枚</b><span>デッキ50枚中のカウンター</span></div>
+      <div class="stat"><b>${results.length}通り</b><span>配り方（${(ms / 1000).toFixed(1)}秒）</span></div>
+    </div>`;
+    html += `<section><h2>配り方ごとのリーサル成功率（行をクリックで詳細）</h2>
+      <table class="stack-table"><thead><tr><th>#</th><th>成功率が最も高い順番</th><th class="num">リーサル<br>成功率</th>
+        <th class="num">弱い順 /<br>強い順</th><th class="num">最悪ケースの<br>必要手札</th><th>最悪ケース<br>の判定</th></tr></thead><tbody>`;
+    const LIMIT = 200;
+    results.slice(0, LIMIT).forEach((r, i) => {
+      const u = r.unknown;
+      const rateCell = u.stage === 0 ? '<span class="small">0%（打点不足）</span>'
+        : `<span class="rate">${pct(u.rate)}</span> <span class="approx">±${(u.ci * 100).toFixed(1)}${u.stage === 1 ? '・概算' : ''}</span>`;
+      const ws = u.stage === 2 ? `${pct(u.rateWeakFirst)} / ${pct(u.rateStrongFirst)}` : '—';
+      html += `<tr class="pattern${i === 0 ? ' best' : ''}" data-i="${i}">
+        <td>${i + 1}</td><td>${seqHtml(u.bestSeq)}</td><td class="num">${rateCell}</td>
+        <td class="num small">${ws}</td><td class="num">${r.handBest}</td><td>${verdict(r, opp)}</td></tr>
+        <tr class="detail" data-for="${i}" ${i === 0 ? '' : 'hidden'}><td colspan="6">${i === 0 ? unknownDetailHtml(r, opp, i) : ''}</td></tr>`;
+    });
+    html += '</tbody></table>';
+    if (results.length > LIMIT) html += `<p class="hint">上位${LIMIT}通りを表示しています（全${results.length}通り）。</p>`;
+    html += '<p class="hint">「概算」は200サンプルでの値です。上位20の配り方は2000サンプルで計算し直しています。相手は手札・ライフの中身を知ったうえで最善の守り方をする前提なので、成功率は控えめな見積もりです。</p></section>';
+    $('results').innerHTML = html;
+  }
+
+  function unknownDetailHtml(r, opp, i) {
+    const u = r.unknown;
+    let html = '';
+    if (u.orderRates && u.orderRates.length) {
+      html += `<h3>順番ごとの成功率（200サンプルでの概算、上位${u.orderRates.length}件）</h3>
+        <table class="detail-table stack-table"><thead><tr><th>#</th><th>順番</th><th class="num">成功率</th></tr></thead><tbody>`;
+      u.orderRates.forEach((o, k) => {
+        html += `<tr><td>${k + 1}</td><td>${seqHtml(o.seq)}</td><td class="num">${pct(o.rate)}</td></tr>`;
+      });
+      html += '</tbody></table>';
+    } else if (u.stage === 1) {
+      html += '<p class="hint">この配り方は概算のみです（成功率の上位20に入っていないため、順番の詳しい比較はしていません）。</p>';
+    }
+    html += worstDetailHtml(r, opp, i, '参考: 最悪ケース（相手に理想の手札）での最善の順番と守り方');
+    return html;
+  }
+
+  /* ---------- パターン指定（要求値） ---------- */
+
+  function readPattern(rows, attackers) {
+    const dons = rows.map((tr) => Math.max(0, Number(tr.querySelector('.don-in').value) || 0));
+    const ords = rows.map((tr) => Number(tr.querySelector('.ord-in').value));
+    const n = rows.length;
+    const sorted = ords.slice().sort((a, b) => a - b);
+    if (!sorted.every((v, i) => v === i + 1)) {
+      return { error: `順番には 1〜${n} の番号を重複なく入れてください（アタックするものだけ）。` };
+    }
+    const order = ords.map((o, i) => [o, i]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    return { dons, order };
+  }
+
+  function actionLabel(st) {
+    if (st.act === 'free') return '止まる';
+    if (st.act === 'block') return 'ブロック';
+    if (st.act === 'take') return `受ける`;
+    const extra = [st.don ? `ドン${st.don}` : '', st.ev ? `0ドン+3000×${st.ev}` : ''].filter(Boolean).join('・');
+    return `止める ${st.cards}枚${extra ? '（' + extra + '）' : ''}`;
+  }
+
+  function runPattern() {
+    const { rows, attackers, don, opp } = readInputs();
+    const out = $('results');
+    const pat = readPattern(rows, attackers);
+    if (pat.error) { out.innerHTML = `<p class="warn-box">${pat.error}</p>`; return; }
+    const usedDon = pat.dons.reduce((a, b) => a + b, 0);
+    const p = Lethal.evaluatePattern(attackers, pat.dons, pat.order, opp);
+    last = { kind: 'pattern', p, opp };
+    let warn = usedDon > don ? `<p class="warn-box">配ったドン!!（${usedDon}枚）が、配れるドン!!の枚数（${don}枚）を超えています。</p>` : '';
+
+    if (!p.lethalPotential) {
+      out.innerHTML = warn + `<section><p>この順番でアタックがすべて通っても、ライフ${opp.life}を削り切ってとどめを刺すことができません（打点不足）。ダブルアタックはライフが2枚以上あるうちに当てる必要があります。</p>
+        <h3>アタックの順番</h3>${attackListHtml(p.seq)}</section>`;
+      return;
+    }
+
+    // 成功率（手札の枚数が入っているとき）
+    let rateStat = '';
+    if (opp.hand !== undefined && checkDeck()) {
+      try {
+        const { deck, known } = readDeck();
+        const samples = Lethal.drawSamples(deck, known, opp.hand, opp.life, 2000, 20261125);
+        const s = Lethal.successRate(p.seq, opp, samples);
+        rateStat = `<div class="stat"><b>${pct(s.rate)}</b><span>リーサル成功率（手札の中身が未知、±${(s.ci * 100).toFixed(1)}）</span></div>`;
+      } catch (e) { warn += `<p class="warn-box">${esc(e.message)}</p>`; }
+    }
+    let verdictStat = '';
+    if (opp.hand !== undefined) {
+      const g = p.withLife.hand > opp.hand;
+      const needLife = !g && p.noLife.cards > opp.hand;
+      verdictStat = `<div class="stat"><b>${g ? '確定' : needLife ? 'ライフ次第' : '守られうる'}</b><span>最悪ケースの判定（相手の手札${opp.hand}枚）</span></div>`;
+    }
+
+    let html = warn + `<div class="summary">
+      <div class="stat"><b>${p.withLife.hand}枚</b><span>必要な手札（ライフで受けたカードも使う）</span></div>
+      <div class="stat"><b>${p.noLife.cards}枚</b><span>必要な手札（ライフを使わない）</span></div>
+      <div class="stat"><b>+${fmt(counterValue(p.noLife))}</b><span>そのときの合計カウンター値</span></div>
+      <div class="stat"><b>${p.noDon.cards}枚</b><span>相手がドン!!を使えない場合</span></div>
+      ${verdictStat}${rateStat}
+    </div>`;
+
+    // アタックごとの要求値
+    html += `<section><h2>アタックごとの要求値</h2>${attackListHtml(p.seq, (a) => {
+      if (a.passesFree) return kv('止めるのに', '届かない');
+      return kv('止めるのに', reqText(a)) + kv('必要枚数（ドン!!なし）', Lethal.cardsNeeded(a.r, 0, 0).cards + '枚')
+        + (opp.activeDon ? kv(`同（相手ドン!!${opp.activeDon}枚まで）`, Lethal.cardsNeeded(a.r, opp.activeDon, 0).cards + '枚') : '');
+    })}</section>`;
+
+    // 守り方の選択肢
+    html += `<section style="margin-top:12px"><h2>相手の守り方の選択肢（ライフで受けたカードも使う）</h2>
+      <p class="hint" style="margin-top:0">手札の枚数と合計カウンター値の両方で劣る守り方は除いています。上ほど手札が少なくて済み、下ほどカウンター値が少なくて済む守り方です。</p>
+      <table class="detail-table stack-table"><thead><tr><th>#</th><th>守り方（アタック順）</th><th class="num">必要な手札</th><th class="num">合計<br>カウンター値</th><th class="num">使う手札<br>の合計</th><th class="num">ドン!!</th></tr></thead><tbody>`;
+    p.options.slice(0, 20).forEach((o, k) => {
+      const desc = o.steps.map((st, j) => `<span class="chip">${j + 1}: ${actionLabel(st)}</span>`).join('');
+      html += `<tr><td>${k + 1}</td><td class="full">${desc}</td><td class="num"><b>${o.hand}</b></td><td class="num">+${fmt(o.value)}</td><td class="num">${o.cards}</td><td class="num">${o.don}</td></tr>`;
+    });
+    html += '</tbody></table></section>';
+
+    // 最善の守り方の流れ
+    const start = opp.hand !== undefined ? opp.hand : p.withLife.hand;
+    html += `<section style="margin-top:12px"><h2>相手の最善の守り方の流れ（${opp.hand !== undefined ? `相手の手札${opp.hand}枚から開始` : `必要な手札${p.withLife.hand}枚から開始`}）</h2>
+      ${stepsHtml(p.withLife, start)}</section>`;
+    out.innerHTML = html;
+  }
+
+  // 一覧（最悪ケース）の1位をパターン指定の入力に入れる
+  $('fillBest').onclick = () => {
+    const { rows, attackers, don, opp } = readInputs();
+    const res = Lethal.solve(attackers, don, opp, 'order');
+    const best = res[0];
+    const seq = best.lethalPotential ? best.bestOrder.seq : best.attacks;
+    rows.forEach((tr, i) => {
+      tr.querySelector('.don-in').value = best.dons[i];
+      tr.querySelector('.ord-in').value = seq.findIndex((a) => a.index === i) + 1;
+    });
+    runPattern();
+  };
+
+  /* ---------- 練習モード ---------- */
+
+  // v2: アタック側の採点を成功率に変えたので記録し直す（相手側は v1 から引き継ぐ）
+  const STATS_KEY = 'lethalPractice.v2';
+  const OLD_STATS_KEY = 'lethalPractice.v1';
+  let prob = null;       // 今の問題
+  let probGraded = false; // 成績に記録済みか
+  let lastAnswer = null;  // アタック側の自分の答え {dons, order}
+
+  function loadStats() {
+    try {
+      const v2 = JSON.parse(localStorage.getItem(STATS_KEY));
+      if (v2) return Practice.normalizeStats(v2); // 後から増えた項目（枚数軸・両軸）を補う
+      const s = Practice.emptyStats();
+      const v1 = JSON.parse(localStorage.getItem(OLD_STATS_KEY));
+      if (v1 && v1.defense) s.defense = v1.defense;
+      return s;
+    } catch (e) { return Practice.emptyStats(); }
+  }
+  function saveStats(s) { try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch (e) { /* 保存できない環境 */ } }
+
+  function renderStats() {
+    const s = loadStats();
+    const row = (label, x) => `<tr><td>${label}</td><td class="num">${x.n}</td><td class="num">${x.perfect}</td>
+      <td class="num">${x.n ? Math.round(x.sum / x.n) + '点' : '—'}</td><td class="small">${x.recent.length ? x.recent.join(' / ') : '—'}</td></tr>`;
+    $('pStats').innerHTML = `<h2>成績（このブラウザに保存）</h2>
+      <table class="detail-table stack-table" id="pStatsTable"><thead><tr><th>形式</th><th class="num">解いた数</th><th class="num">満点</th><th class="num">平均点</th><th>直近10問</th></tr></thead>
+      <tbody>${row('アタック側（値軸）', s.attack)}${row('アタック側（枚数軸）', s.count)}${row('相手側', s.defense)}</tbody></table>
+      <p class="small">両軸の問題の総合の判定（${s.both.n}問）: 最善 ${s.both.best}／正解（どちらかの軸寄り） ${s.both.partial}／改善の余地あり ${s.both.improve}。両軸の問題の点数は、値軸・枚数軸の行にそれぞれ記録しています。</p>
+      <div class="row-actions"><button id="pReset">成績をリセット</button></div>`;
+    $('pReset').onclick = () => {
+      if (window.confirm('成績をリセットしますか？')) { saveStats(Practice.emptyStats()); renderStats(); }
+    };
+  }
+
+  function readPracticeDeck() {
+    const deck = { size: 50, c2: num('pdk-c2', 0), c1: num('pdk-c1', 0), e4: num('pdk-e4', 0), e3: num('pdk-e3', 0) };
+    const c0 = deck.size - deck.c2 - deck.c1 - deck.e4 - deck.e3;
+    $('pdk-c0').textContent = c0;
+    // 手札（最大6枚）とライフ（最大3枚）を引けるだけの枚数が要る
+    $('pDeckWarn').textContent = c0 < 0 ? 'デッキの合計が50枚を超えています。' : '';
+    return c0 < 0 ? null : deck;
+  }
+  ['pdk-c2', 'pdk-c1', 'pdk-e4', 'pdk-e3'].forEach((id) => $(id).addEventListener('input', readPracticeDeck));
+
+  // キャラのパワーの下限・上限（誤りがあれば null）
+  function readCharPower() {
+    const min = Number($('pCpMin').value), max = Number($('pCpMax').value);
+    const ok = min >= 1000 && min <= max && min % 1000 === 0 && max % 1000 === 0;
+    $('pPowerWarn').textContent = ok ? '' : 'キャラのパワーは 1000以上の 1000刻みで、下限は上限以下にしてください。';
+    return ok ? { min, max } : null;
+  }
+  ['pCpMin', 'pCpMax'].forEach((id) => $(id).addEventListener('input', readCharPower));
+
+  const AXIS_HINTS = {
+    value: '値軸: 相手の手札の中身はデッキ構成から確率で考え、リーサルの成功率で採点します。',
+    count: '枚数軸: 相手の手札がすべて最大カウンター（+2000、ドン!!で+4000）だとして、相手が守るのに要る手札の枚数で採点します（相手の手札より多ければ確定）。',
+    both: '両軸: 成功率と必要な手札の枚数の2つで採点し、総合の判定（最善／正解（どちらかの軸寄り）／改善の余地あり）を付けます。2つの軸で最善が分かれる盤面を選んで出題します。',
+  };
+  // 判断軸はアタック側だけ。枚数軸ではデッキ構成を使わない
+  function updateAxisUi() {
+    const kind = document.querySelector('input[name="pKind"]:checked').value;
+    const axis = document.querySelector('input[name="pAxis"]:checked').value;
+    $('pAxisRow').style.display = kind === 'attack' ? 'flex' : 'none';
+    $('pAxisHint').textContent = kind === 'attack' ? AXIS_HINTS[axis] : '';
+    const unused = kind === 'defense' || axis === 'count';
+    $('pDeckSection').style.opacity = unused ? '0.45' : '';
+    $('pDeckUnused').style.display = kind === 'attack' && axis === 'count' ? '' : 'none';
+  }
+  document.querySelectorAll('input[name="pKind"], input[name="pAxis"]').forEach((e) => e.addEventListener('change', updateAxisUi));
+  updateAxisUi();
+
+  // 「ランダム」にチェックが入っている間は、数値の入力を使わない
+  [['pOppDonRnd', 'pOppDon'], ['pLeaderRnd', 'pLeader']].forEach(([c, n]) => {
+    $(c).addEventListener('change', () => { $(n).disabled = $(c).checked; });
+  });
+
+  function readPracticeSettings() {
+    const v = (id) => $(id).value;
+    return {
+      deck: readPracticeDeck(),
+      charPower: readCharPower(),
+      myLeaderPower: Number(v('pMyLeader')),
+      axis: document.querySelector('input[name="pAxis"]:checked').value,
+      abilities: { double: v('pAbDouble'), banish: v('pAbBanish'), unblockable: v('pAbUnblock') },
+      kind: document.querySelector('input[name="pKind"]:checked').value,
+      oppDon: $('pOppDonRnd').checked ? 'random' : Math.max(0, Number(v('pOppDon')) || 0),
+      blockers: v('pBlockers'),
+      leaderPower: $('pLeaderRnd').checked ? 'random' : Math.max(1000, Number(v('pLeader')) || 5000),
+    };
+  }
+
+  const baseChip = (a) =>
+    `<span class="chip${a.leader ? ' leader' : ''}">${a.leader ? '👑 ' : ''}${esc(a.name)} <b>${fmt(a.power)}</b>${a.double ? ' DA' : ''}${a.unblockable ? ' ブロック不可' : ''}${a.banish ? ' 🚫バニッシュ' : ''}</span>`;
+
+  function oppBoardHtml(p) {
+    const o = p.opp;
+    return `<div class="summary">
+      <div class="stat"><b>${fmt(o.leaderPower)}</b><span>相手リーダーのパワー</span></div>
+      <div class="stat"><b>${o.life}</b><span>相手の残りライフ</span></div>
+      <div class="stat"><b>${o.hand}枚</b><span>相手の手札${p.kind === 'attack' ? (p.axis === 'count' ? '（すべて最大カウンターとして考える）' : '（中身は不明）') : ''}</span></div>
+      <div class="stat"><b>${o.blockers}体</b><span>相手のブロッカー</span></div>
+      <div class="stat"><b>${o.activeDon}枚</b><span>相手のアクティブなドン!!</span></div>
+    </div>`;
+  }
+
+  let genJob = 0;
+  // 問題作成は時間がかかることがあるので、区切りながら進めて進捗を出す
+  function newProblem() {
+    const st = readPracticeSettings();
+    if (!st.deck && !(st.kind === 'attack' && st.axis === 'count')) { $('pQuestion').innerHTML = '<p class="warn-box">相手のデッキ構成を確認してください（合計が50枚を超えています）。</p>'; return; }
+    if (!st.charPower) { $('pQuestion').innerHTML = '<p class="warn-box">キャラのパワーの下限・上限を確認してください。</p>'; return; }
+    if (!st.deck) st.deck = Practice.DECK;
+    const my = ++genJob;
+    const gen = Practice.generateProblemSteps(st.kind, st, Math.random);
+    $('pResult').innerHTML = '';
+    $('pQuestion').innerHTML = '<p class="hint" id="pGenText">問題を作成中…</p><div class="progress"><div id="pGenBar" style="width:5%"></div></div>';
+    let steps = 0;
+    const step = () => {
+      if (my !== genJob) return;
+      const until = performance.now() + 40;
+      let x;
+      try {
+        while (performance.now() < until) {
+          x = gen.next();
+          if (x.done) break;
+          steps++;
+        }
+      } catch (e) { $('pQuestion').innerHTML = `<p class="warn-box">${esc(e.message)}</p>`; return; }
+      if (x && x.done) {
+        prob = x.value;
+        probGraded = false; lastAnswer = null;
+        if (prob.kind === 'attack') renderAttackQuestion(); else renderDefenseQuestion();
+        return;
+      }
+      const bar = $('pGenBar');
+      if (bar) bar.style.width = Math.min(95, 5 + steps / 4) + '%';
+      setTimeout(step, 0);
+    };
+    setTimeout(step, 0);
+  }
+
+  function renderAttackQuestion() {
+    const p = prob;
+    const daNote = 'ダブルアタックは相手のライフが2枚以上あるときだけライフを2枚減らせます（ライフ1なら1枚分）。';
+    const deckNote = p.deck ? `相手の手札の中身とライフは分かりません。相手のデッキ構成（50枚）: +2000キャラ${p.deck.c2}枚・+1000キャラ${p.deck.c1}枚・1ドンのカウンターイベント（+4000まで）${p.deck.e4}枚${p.deck.e3 ? `・0ドン+3000イベント${p.deck.e3}枚` : ''}・カウンターなし${p.deck.size - p.deck.c2 - p.deck.c1 - p.deck.e4 - p.deck.e3}枚。` : '';
+    let head;
+    if (p.axis === 'count') {
+      head = `<h2>問題（アタック側・枚数軸）</h2>
+      <p>相手の手札が<b>すべて最大カウンター</b>（+2000、アクティブなドン!!を使えば1枚で+4000まで。ライフから加わるカードも同じ）だとして、<b>相手が守るのに要る手札の枚数が最も多くなる</b>ように、ドン!!の配り方とアタックの順番を決めてください。相手の手札より多くの枚数を要求できれば、リーサル確定です。</p>
+      <p class="hint">${daNote}相手はこちらの配り方と順番を知ったうえで最善の守り方をします。確定できない盤面もあります（その場合も、要求できる枚数が多いほど高い点です）。</p>`;
+    } else if (p.axis === 'both') {
+      head = `<h2>問題（アタック側・両軸）</h2>
+      <p>ドン!!の配り方とアタックの順番を決めてください。<b>リーサルの成功率</b>（値軸）と、<b>相手が守るのに要る手札の枚数</b>（枚数軸、相手の手札がすべて最大カウンターの場合）の両方で採点します。${p.split ? '2つの軸で最善の答えが分かれる盤面です。' : '（条件に合う、2つの軸で最善が分かれる盤面が見つからなかったため、最善がほぼ同じ盤面です。）'}</p>
+      <p class="hint">${deckNote}${daNote}相手は自分の手札を見て、こちらの配り方と順番を知ったうえで最善の守り方をします。</p>`;
+    } else {
+      head = `<h2>問題（アタック側・値軸）</h2>
+      <p><b>リーサルの成功率が最も高くなる</b>ように、ドン!!の配り方とアタックの順番を決めてください。確定（100%）できる盤面もあれば、相手の手札次第の盤面もあります。</p>
+      <p class="hint">${deckNote}${daNote}相手は自分の手札を見て、こちらの配り方と順番を知ったうえで最善の守り方をします。</p>`;
+    }
+    let html = `${head}
+      <h3>相手の盤面</h3>${oppBoardHtml(p)}
+      <h3>こちらの盤面（配れるドン!! <b>${p.don}枚</b>）</h3>
+      <table class="detail-table stack-table" id="pAtkTable"><thead><tr><th>アタッカー</th><th class="num">ドン!!</th><th class="num">順番</th><th class="num">パワー</th><th class="num">止めるのに必要</th></tr></thead><tbody>`;
+    p.attackers.forEach((a, i) => {
+      html += `<tr><td class="full">${baseChip(a)}</td><td class="num" data-label="ドン!!"><input type="number" class="p-don" min="0" value="0" data-i="${i}"></td>
+        <td class="num" data-label="順番"><input type="number" class="p-ord" min="1" value="${i + 1}" data-i="${i}"></td>
+        <td class="num p-pow" data-label="パワー" data-i="${i}"></td><td class="num p-req" data-label="止めるのに必要" data-i="${i}"></td></tr>`;
+    });
+    html += `</tbody></table><p class="hint" id="pDonLeft"></p>
+      <div class="row-actions"><button class="primary" id="pGrade">答え合わせ</button><button id="pNext">次の問題</button><button id="pOpen">この問題を計算機で開く</button></div>`;
+    $('pQuestion').innerHTML = html;
+    const update = () => {
+      const dons = [...document.querySelectorAll('.p-don')].map((e) => Math.max(0, Number(e.value) || 0));
+      p.attackers.forEach((a, i) => {
+        const pw = a.power + 1000 * dons[i];
+        const req = Lethal.requiredCounter(pw, p.opp.leaderPower);
+        document.querySelector(`.p-pow[data-i="${i}"]`).textContent = fmt(pw);
+        document.querySelector(`.p-req[data-i="${i}"]`).textContent = req ? '+' + fmt(req) : '届かない';
+      });
+      const used = dons.reduce((x, y) => x + y, 0);
+      $('pDonLeft').innerHTML = `配ったドン!!: ${used} / ${p.don}枚${used > p.don ? ' <span class="warn-box">配りすぎ</span>' : ''}`;
+    };
+    document.querySelectorAll('.p-don').forEach((e) => e.addEventListener('input', update));
+    update();
+    $('pGrade').onclick = gradeAttack;
+    $('pNext').onclick = newProblem;
+    $('pOpen').onclick = openInCalculator;
+  }
+
+  function practiceStepsHtml(steps) {
+    const rows = steps.map((st, i) => {
+      const a = st.attack;
+      let act;
+      if (st.act === 'free') act = '<span class="act-take">止まる（リーダーパワー未満）</span>';
+      else if (st.act === 'block') act = '<span class="act-block">ブロック</span>';
+      else if (st.act === 'take') {
+        const tk = st.taken !== undefined ? st.taken : a.damage;
+        act = `<span class="act-take">受ける（ライフ−${tk}${a.banish ? '、バニッシュで手札+0' : `、手札+${tk}`}）</span>`;
+      } else if (st.act === 'lose') act = '<span class="act-counter">ライフ0で受ける → 負け</span>';
+      else act = `<span class="act-counter">カウンター ${st.cards}枚</span>${st.don ? ` <span class="small">ドン!!${st.don}枚</span>` : ''}`;
+      return kv('止めるのに', reqText(a)) + `<span>${act}</span>` + kv('相手の手札', `${st.before} → ${st.after}`);
+    });
+    return attackListHtml(steps.map((st) => st.attack), (a, i) => rows[i]);
+  }
+
+  // scores: {attack|count|defense: 点数}、verdict: 両軸の総合の判定（あれば）
+  function recordOnce(scores, verdict) {
+    if (probGraded) return '<span class="small">（この問題は記録済みのため、成績には加えていません）</span>';
+    probGraded = true;
+    const s = loadStats();
+    for (const k of Object.keys(scores)) Practice.recordScore(s, k, scores[k]);
+    if (verdict) Practice.recordVerdict(s, verdict);
+    saveStats(s);
+    renderStats();
+    return '';
+  }
+
+  function scoreBadge(score) {
+    const cls = score === 100 ? 'ok' : score >= 70 ? 'warn' : 'no';
+    const label = score === 100 ? '満点！' : score >= 70 ? '惜しい' : 'もう一歩';
+    return `<span class="tag ${cls}" style="font-size:15px">${score}点 ${label}</span>`;
+  }
+
+  // 守り切れる最小の手札の組み合わせ [c1, c2, e3, e4] の一覧を表示する
+  function handsHtml(res, opp) {
+    if (res.list.length === 0) {
+      return '<p>ライフから引くカードがカウンターでなければ、<b>どんな手札でも守れません</b>（守られるのは、ライフから引いたカードがカウンターだった場合だけ）。</p>';
+    }
+    const names = ['+1000', '+2000', '0ドン+3000', '1ドンのカウンターイベント'];
+    const items = res.list.map((h) => {
+      const parts = [];
+      [1, 0, 2, 3].forEach((t) => { if (h[t]) parts.push(`${names[t]}×${h[t]}`); });
+      return `<li>${parts.join(' ＋ ')}</li>`;
+    }).join('');
+    return `<p>相手の手札${opp.hand}枚の中に、次の<b>どれか1つ以上</b>（またはそれより強い組み合わせ）があれば守られます（ライフから引くカードはカウンターでないとした場合）。</p>
+      <ul>${items}</ul>${res.total > res.list.length ? `<p class="hint">ほか${res.total - res.list.length}通り</p>` : ''}`;
+  }
+
+  // ダブルアタックなどの効果を外した場合と比べた成功率の差
+  function effectsHtml(p, dons, order, title) {
+    const list = Practice.abilityEffects(p, dons, order);
+    if (list.length === 0) return '';
+    const why = (e) => {
+      if (Math.abs(e.diff) >= 0.0005) return '';
+      if (e.ability === 'double') return '（ダブルアタックはライフが2枚以上あるうちに通らないと意味がない。ライフ1・0では1点と同じ）';
+      if (e.ability === 'unblockable') return p.opp.blockers ? '（相手はこのアタックをブロックしない守り方を選べる）' : '（相手にブロッカーがいない）';
+      return '（相手はこのアタックをライフで受けない守り方を選べる）';
+    };
+    const rows = list.map((e) => `<tr><td>${esc(e.name)}</td><td>${e.label}</td><td class="num">${pct(e.without)} → ${pct(e.rate)}</td>
+      <td class="num"><b>${Math.abs(e.diff) < 0.0005 ? '影響なし' : (e.diff > 0 ? '+' : '') + (e.diff * 100).toFixed(1) + 'ポイント'}</b></td><td class="small">${why(e)}</td></tr>`).join('');
+    return `<h3>${title}</h3><table class="detail-table stack-table"><thead><tr><th>アタッカー</th><th>効果</th><th class="num">効果なし → あり</th><th class="num">寄与</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  function gradeAttack() {
+    const p = prob;
+    const dons = [...document.querySelectorAll('.p-don')].map((e) => Number(e.value));
+    const ords = [...document.querySelectorAll('.p-ord')].map((e) => Number(e.value));
+    const order = ords.map((o, i) => [o, i]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+    const sortedOk = ords.slice().sort((a, b) => a - b).every((v, i) => v === i + 1);
+    const orderErr = sortedOk ? null : { error: `順番には 1〜${p.attackers.length} の番号を重複なく入れてください。` };
+    if (p.axis === 'count') return gradeCount(p, dons, order, orderErr);
+    if (p.axis === 'both') return gradeBoth(p, dons, order, orderErr);
+    const r = orderErr || Practice.scoreAttack(p, dons, order);
+    if (r.error) { $('pResult').innerHTML = `<section><p class="warn-box">${esc(r.error)}</p></section>`; return; }
+    lastAnswer = { dons, order };
+    const note = recordOnce({ attack: r.score });
+    const m = r.mine, b = r.best;
+    let comment;
+    if (!m.lethal) comment = 'この配り方では、相手リーダーに届くアタックのダメージが、ライフを削り切るのに足りていません。';
+    else if (r.aboveBest) comment = '計算機の最善解以上の成功率です。';
+    else if (r.score === 100) comment = m.guaranteed ? 'リーサル確定です。' : 'これより成功率の高い配り方・順番はありません（差が2ポイント以内なら満点）。';
+    else comment = `最善解なら成功率を ${pct(m.rate)} から ${pct(b.rate)} に上げられました。下の「どんな手札なら守られるか」を見比べると、相手に必要な手札の条件の厳しさの違いが分かります。`;
+    let html = `<section><h2>答え合わせ ${scoreBadge(r.score)} ${note}</h2>
+      <p>${comment}</p>
+      <table class="detail-table"><thead><tr><th></th><th class="num">成功率</th><th>手札${p.opp.hand}枚に対して</th><th>リーサルライン</th></tr></thead><tbody>
+        <tr><td class="rowname">あなたの答え</td><td class="num"><b>${pct(m.rate)}</b></td><td>${status(m)}</td><td>${lineText(m)}</td></tr>
+        <tr><td class="rowname">最善解</td><td class="num"><b>${pct(b.rate)}</b></td><td>${status(b)}</td><td>${lineText(b)}</td></tr>
+      </tbody></table>
+      <p class="hint">成功率は、相手の手札の中身とライフをデッキ構成から1000通りランダムに引いて、相手が守り切れない割合です（相手は中身を知ったうえで最善の守り方をする前提）。リーサルラインは、手札の中身にかかわらず確定する相手の手札の枚数です。</p>
+      <h3>最善解の配り方と順番</h3>${attackListHtml(b.pattern.seq)}`;
+    html += effectsHtml(p, dons, order, '効果ごとの寄与 — あなたの答え');
+    html += effectsHtml(p, p.best.dons, p.best.order, '効果ごとの寄与 — 最善解');
+    if (m.lethal) {
+      html += `<h3>どんな手札なら守られるか — あなたの答え</h3>${handsHtml(Practice.defendingHands(p, dons, order, 8), p.opp)}`;
+    }
+    html += `<h3>どんな手札なら守られるか — 最善解</h3>${handsHtml(Practice.defendingHands(p, p.best.dons, p.best.order, 8), p.opp)}`;
+    if (m.lethal) {
+      html += `<details><summary>参考: 最悪ケース（相手の手札がすべて+2000）での相手の守り方 — あなたの答え</summary>${stepsHtml(m.pattern.withLife, p.opp.hand)}</details>`;
+    }
+    html += `<details><summary>参考: 最悪ケースでの相手の守り方 — 最善解</summary>${stepsHtml(b.pattern.withLife, p.opp.hand)}</details></section>`;
+    $('pResult').innerHTML = html;
+  }
+
+  const status = (x) => (!x.lethal ? '<span class="tag no">打点不足</span>'
+    : x.guaranteed ? '<span class="tag ok">確定</span>' : '<span class="tag warn">相手の手札次第</span>');
+  const lineText = (x) => (!x.lethal ? '—' : x.line < 0 ? '手札0枚でも確定しない' : x.line === 0 ? '手札0枚なら確定' : `手札${x.line}枚以下なら確定`);
+  const needText = (x) => (!x.lethal ? '—' : `${x.need}枚${x.need > x.needCap ? `（確定のため${x.needCap}枚として採点）` : ''}`);
+
+  function gradeCount(p, dons, order, orderErr) {
+    const r = orderErr || Practice.scoreCount(p, dons, order);
+    if (r.error) { $('pResult').innerHTML = `<section><p class="warn-box">${esc(r.error)}</p></section>`; return; }
+    lastAnswer = { dons, order };
+    const note = recordOnce({ count: r.score });
+    const m = r.mine, b = r.best;
+    let comment;
+    if (!m.lethal) comment = 'この配り方では、相手リーダーに届くアタックのダメージが、ライフを削り切るのに足りていません。';
+    else if (r.aboveBest) comment = '計算機の最善解より多くの手札を要求できています。';
+    else if (r.score === 100) comment = m.guaranteed ? `相手の手札${p.opp.hand}枚より多くの枚数を要求できるので、リーサル確定です。` : `これより多くの手札を要求できる配り方・順番はありません。ただし相手の手札は${p.opp.hand}枚なので、確定はしません（この盤面では確定できません）。`;
+    else comment = `最善解なら、相手に要求できる手札を ${m.needCap}枚 から ${b.needCap}枚 に増やせました${b.guaranteed ? '（リーサル確定）' : ''}。`;
+    let html = `<section><h2>答え合わせ ${scoreBadge(r.score)} ${note}</h2>
+      <p>${comment}</p>
+      <table class="detail-table"><thead><tr><th></th><th class="num">要る手札</th><th>手札${p.opp.hand}枚に対して</th><th>リーサルライン</th></tr></thead><tbody>
+        <tr><td class="rowname">あなたの答え</td><td class="num"><b>${needText(m)}</b></td><td>${status(m)}</td><td>${lineText(m)}</td></tr>
+        <tr><td class="rowname">最善解</td><td class="num"><b>${needText(b)}</b></td><td>${status(b)}</td><td>${lineText(b)}</td></tr>
+      </tbody></table>
+      <p class="hint">要る手札は、相手の手札とライフから加わるカードがすべて+2000（アクティブなドン!!1枚につき1枚だけ+4000）の場合に、相手が守り切るのに必要な手札の枚数です。点数 = あなたの枚数 ÷ 最善の枚数 × 100（相手の手札+1枚＝確定で頭打ち）。</p>
+      <h3>最善解の配り方と順番</h3>${attackListHtml(b.pattern.seq)}`;
+    if (m.lethal) html += `<details><summary>相手の守り方（最悪ケース） — あなたの答え</summary>${stepsHtml(m.pattern.withLife, p.opp.hand)}</details>`;
+    html += `<details><summary>相手の守り方（最悪ケース） — 最善解</summary>${stepsHtml(b.pattern.withLife, p.opp.hand)}</details></section>`;
+    $('pResult').innerHTML = html;
+  }
+
+  const VERDICTS = {
+    best: ['ok', '最善（両方の軸で最善）'],
+    count: ['warn', '正解（枚数軸寄り）'],
+    value: ['warn', '正解（値軸寄り）'],
+    improve: ['no', '改善の余地あり'],
+  };
+
+  function gradeBoth(p, dons, order, orderErr) {
+    const r = orderErr || Practice.scoreBoth(p, dons, order);
+    if (r.error) { $('pResult').innerHTML = `<section><p class="warn-box">${esc(r.error)}</p></section>`; return; }
+    lastAnswer = { dons, order };
+    const note = recordOnce({ attack: r.value.score, count: r.count.score }, r.verdict);
+    const me = Object.assign({}, r.count.mine, { rate: r.value.mine.rate });
+    const bv = Object.assign({}, r.value.best);                        // 値軸の最善
+    const bc = Object.assign({}, r.count.best, { rate: r.countBestRate }); // 枚数軸の最善
+    const [cls, label] = VERDICTS[r.verdict];
+    const comments = {
+      best: '成功率も、相手に要求する手札の枚数も最善です。',
+      count: '相手に要求する手札の枚数を優先した答えです。これより両方の軸で良い答えはありません。',
+      value: 'リーサルの成功率を優先した答えです。これより両方の軸で良い答えはありません。',
+      improve: me.lethal ? '成功率と要求する手札の枚数の両方で、これより良い（どちらも劣らない）答えがあります。' : 'この配り方では、相手リーダーに届くアタックのダメージが、ライフを削り切るのに足りていません。',
+    };
+    // 2つの最善の違い（何を取って何を捨てたか）
+    const dRate = (bv.rate - bc.rate) * 100, dNeed = bc.needCap - bv.needCap;
+    const tradeoff = dNeed > 0 && dRate > 0.5
+      ? `値軸の最善は成功率が ${dRate.toFixed(1)}ポイント高く、枚数軸の最善は相手の手札を ${dNeed}枚 多く要求できます${bc.guaranteed ? '（リーサル確定）' : ''}。リーサルを逃したときに相手の手札をより多く削れるのは枚数軸の最善です。`
+      : 'この盤面では、2つの軸の最善がほぼ同じです。';
+    const row = (name, x) => `<tr><td class="rowname">${name}</td><td class="num"><b>${pct(x.rate)}</b></td><td class="num"><b>${needText(x)}</b></td><td>${status(x)}</td></tr>`;
+    let html = `<section><h2>答え合わせ <span class="tag ${cls}" style="font-size:15px">${label}</span> ${note}</h2>
+      <p>${comments[r.verdict]}</p>
+      <div class="summary">
+        <div class="stat"><b>${r.value.score}点</b><span>値軸（成功率）</span></div>
+        <div class="stat"><b>${r.count.score}点</b><span>枚数軸（要る手札）</span></div>
+      </div>
+      <table class="detail-table"><thead><tr><th></th><th class="num">成功率</th><th class="num">要る手札</th><th>手札${p.opp.hand}枚に対して</th></tr></thead><tbody>
+        ${row('あなたの答え', me)}${row('値軸の最善', bv)}${row('枚数軸の最善', bc)}
+      </tbody></table>
+      <p>${tradeoff}</p>
+      <p class="hint">値軸の点数 = あなたの成功率 ÷ 最善の成功率 × 100（差が2ポイント以内なら満点）。枚数軸の点数 = あなたの要る手札 ÷ 最善の要る手札 × 100（相手の手札+1枚＝確定で頭打ち）。総合の判定は、両方の軸で劣らず、どちらかで上回る答えがあれば「改善の余地あり」です。</p>
+      <h3>値軸の最善の配り方と順番</h3>${attackListHtml(bv.pattern.seq)}
+      <h3>枚数軸の最善の配り方と順番</h3>${attackListHtml(bc.pattern.seq)}`;
+    html += effectsHtml(p, dons, order, '効果ごとの寄与 — あなたの答え');
+    html += effectsHtml(p, p.best.dons, p.best.order, '効果ごとの寄与 — 値軸の最善');
+    if (me.lethal) html += `<h3>どんな手札なら守られるか — あなたの答え</h3>${handsHtml(Practice.defendingHands(p, dons, order, 8), p.opp)}`;
+    html += `<h3>どんな手札なら守られるか — 値軸の最善</h3>${handsHtml(Practice.defendingHands(p, p.best.dons, p.best.order, 8), p.opp)}`;
+    if (me.lethal) html += `<details><summary>参考: 最悪ケースでの相手の守り方 — あなたの答え</summary>${stepsHtml(me.pattern.withLife, p.opp.hand)}</details>`;
+    html += `<details><summary>参考: 最悪ケースでの相手の守り方 — 枚数軸の最善</summary>${stepsHtml(bc.pattern.withLife, p.opp.hand)}</details></section>`;
+    $('pResult').innerHTML = html;
+  }
+
+  function renderDefenseQuestion() {
+    const p = prob;
+    const seq = Practice.attackSeq(p);
+    let html = `<h2>問題（相手側）</h2>
+      <p>あなたは相手（守る側）です。手札<b>${p.opp.hand}枚</b>で、次のアタックを順番に受けます。<b>生き残れる守り方のうち、使う手札ができるだけ少ない</b>守り方を答えてください。</p>
+      <p class="hint">手札とライフで受けたカードは、すべて+2000のカウンターとして使えます。アクティブなドン!!を1枚使うと、カード1枚で+4000まで出せます。ライフで受けたカードは、それより後のアタックに使えます（バニッシュは除く）。アタックの順番とパワーは最初から全部分かっています。</p>
+      <h3>あなたの盤面</h3>${oppBoardHtml(p)}
+      <h3>来るアタック（この順番）</h3>
+      <table class="detail-table stack-table"><thead><tr><th>順</th><th>アタック</th><th class="num">止めるのに必要</th><th>対応</th><th class="num">手札の枚数</th><th class="num">使うドン!!</th></tr></thead><tbody>`;
+    seq.forEach((a, i) => {
+      const free = a.passesFree;
+      html += `<tr><td data-label="順">${i + 1}</td><td class="grow" data-label="アタック">${attackChip(a)}</td><td class="num" data-label="止めるのに必要">${free ? '届かない' : '+' + fmt(a.reqValue)}</td>
+        <td data-label="対応">${free ? '<span class="small">対応不要</span>' : `<select class="d-act" data-i="${i}"><option value="">選ぶ</option><option value="take">受ける</option><option value="block">ブロック</option><option value="counter">カウンター</option></select>`}</td>
+        <td class="num" data-label="${free ? '' : '手札の枚数'}">${free ? '' : `<input type="number" class="d-cards" data-i="${i}" min="1" value="1" disabled>`}</td>
+        <td class="num" data-label="${free ? '' : '使うドン!!'}">${free ? '' : `<input type="number" class="d-don" data-i="${i}" min="0" value="0" disabled>`}</td></tr>`;
+    });
+    html += `</tbody></table>
+      <div class="row-actions"><button class="primary" id="pGrade">答え合わせ</button><button id="pNext">次の問題</button><button id="pOpen">この問題を計算機で開く</button></div>`;
+    $('pQuestion').innerHTML = html;
+    document.querySelectorAll('.d-act').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const i = sel.dataset.i, on = sel.value === 'counter';
+        document.querySelector(`.d-cards[data-i="${i}"]`).disabled = !on;
+        document.querySelector(`.d-don[data-i="${i}"]`).disabled = !on;
+      });
+    });
+    $('pGrade').onclick = gradeDefense;
+    $('pNext').onclick = newProblem;
+    $('pOpen').onclick = openInCalculator;
+  }
+
+  function gradeDefense() {
+    const p = prob;
+    const seq = Practice.attackSeq(p);
+    const answers = seq.map((a, i) => {
+      if (a.passesFree) return { act: 'free' };
+      const act = document.querySelector(`.d-act[data-i="${i}"]`).value;
+      return { act, cards: Number(document.querySelector(`.d-cards[data-i="${i}"]`).value), don: Number(document.querySelector(`.d-don[data-i="${i}"]`).value) };
+    });
+    const unanswered = answers.findIndex((x) => x.act === '');
+    if (unanswered >= 0) { $('pResult').innerHTML = `<section><p class="warn-box">${unanswered + 1}回目の対応を選んでください。</p></section>`; return; }
+    const r = Practice.scoreDefense(p, answers);
+    const note = recordOnce({ defense: r.score });
+    let html = `<section><h2>答え合わせ ${scoreBadge(r.score)} ${note}</h2>`;
+    if (!r.sim.ok) html += `<p class="warn-box" style="font-size:15px">守り切れませんでした。${esc(r.sim.reason)}</p>`;
+    else if (r.score === 100) html += `<p>生き残れました。使った手札${r.sim.cardsUsed}枚は最少です。</p>`;
+    else html += `<p>生き残れました。ただし使った手札は${r.sim.cardsUsed}枚で、最少は${r.min.used}枚です。</p>`;
+    if (r.sim.steps.length) html += `<h3>あなたの守り方（手札${p.opp.hand}枚から）</h3>${practiceStepsHtml(r.sim.steps)}`;
+    html += `<h3>最少の手札で守る方法（使う手札${r.min.used}枚）</h3>${practiceStepsHtml(r.min.steps)}
+      <p class="hint">最少の守り方は1つとは限りません。同じ枚数で守れていれば満点です。</p></section>`;
+    $('pResult').innerHTML = html;
+  }
+
+  // 問題の盤面を計算機の入力欄に入れて、パターン指定モードで開く
+  function openInCalculator() {
+    const p = prob;
+    tbody.innerHTML = '';
+    p.attackers.forEach((a, i) => {
+      if (i === 0) makeRow(a, true); else makeRow(a, false);
+      const tr = tbody.lastElementChild;
+      tr.querySelector('.double').checked = !!a.double;
+      tr.querySelector('.unblockable').checked = !!a.unblockable;
+      tr.querySelector('.banish').checked = !!a.banish;
+    });
+    let dons, order;
+    if (p.kind === 'attack') {
+      dons = lastAnswer ? lastAnswer.dons : p.best.dons;
+      order = lastAnswer ? lastAnswer.order : p.best.order;
+    } else { dons = p.dons; order = p.order; }
+    [...tbody.children].forEach((tr, i) => {
+      tr.querySelector('.don-in').value = dons[i];
+      tr.querySelector('.ord-in').value = order.indexOf(i) + 1;
+    });
+    $('don').value = p.don;
+    $('leaderPower').value = p.opp.leaderPower;
+    $('life').value = p.opp.life;
+    $('blockers').value = p.opp.blockers;
+    $('activeDon').value = p.opp.activeDon;
+    $('events').value = 0;
+    $('hand').value = p.opp.hand;
+    const deck = p.deck || Practice.DECK;
+    $('dk-c2').value = deck.c2; $('dk-c1').value = deck.c1; $('dk-e4').value = deck.e4; $('dk-e3').value = deck.e3;
+    ['kn-c0', 'kn-c1', 'kn-c2', 'kn-e3', 'kn-e4'].forEach((id) => { $(id).value = 0; });
+    document.querySelector('#tabs button[data-mode="pattern"]').click();
+    window.scrollTo(0, 0);
+  }
+
+  $('pNew').onclick = newProblem;
+
+  /* ---------- 共通 ---------- */
+
+  function run() {
+    const { attackers } = readInputs();
+    const out = $('results');
+    if (attackers.length === 0) { out.innerHTML = '<p>アタッカーを1体以上入れてください。</p>'; return; }
+    if (attackers.length > MAX_ATTACKERS) { out.innerHTML = `<p>アタッカーは${MAX_ATTACKERS}体までにしてください。</p>`; return; }
+    job++; // 実行中の成功率計算を止める
+    if (mode === 'list') runList();
+    else if (mode === 'unknown') runUnknown();
+    else runPattern();
+  }
+
+  document.querySelectorAll('#tabs button').forEach((b) => {
+    b.onclick = () => {
+      mode = b.dataset.mode;
+      document.body.className = 'mode-' + mode;
+      document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
+      if (mode === 'practice') { renderStats(); if (!prob) newProblem(); return; }
+      if (mode === 'unknown' && $('hand').value.trim() === '') $('hand').value = 5;
+      checkDeck();
+      run();
+    };
+  });
+
+  $('results').addEventListener('click', (ev) => {
+    if (!last || last.kind === 'pattern') return;
+    const btn = ev.target.closest('button.orders');
+    if (btn) {
+      const i = Number(btn.dataset.i);
+      const box = $('results').querySelector(`.order-list[data-for="${i}"]`);
+      box.innerHTML = box.innerHTML ? '' : orderListHtml(last.results[i], last.opp);
+      return;
+    }
+    const tr = ev.target.closest('tr.pattern');
+    if (!tr) return;
+    const i = Number(tr.dataset.i);
+    const d = $('results').querySelector(`tr.detail[data-for="${i}"]`);
+    if (!d.firstElementChild.innerHTML) {
+      d.firstElementChild.innerHTML = last.kind === 'unknown'
+        ? unknownDetailHtml(last.results[i], last.opp, i)
+        : worstDetailHtml(last.results[i], last.opp, i);
+    }
+    d.hidden = !d.hidden;
+  });
+
+  /* ---------- 数値入力の −／＋ ボタン ---------- */
+  // スマホのブラウザは数値入力の矢印を出さないので、すべての数値入力に −／＋ を付ける。
+  // 後から作られる入力（キャラの行・練習の問題）にも付くよう、DOM の変化を見張る。
+  function addStepper(inp) {
+    if (inp.closest('.stepper')) return;
+    inp.setAttribute('inputmode', 'numeric');
+    const wrap = document.createElement('span');
+    wrap.className = 'stepper' + (Number(inp.step) >= 1000 || Number(inp.min) >= 1000 ? ' wide' : '');
+    const mk = (text, dir) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = text; b.tabIndex = -1;
+      b.setAttribute('aria-label', dir > 0 ? '増やす' : '減らす');
+      b.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        if (inp.disabled) return;
+        const step = Number(inp.step) || 1;
+        const min = inp.min === '' ? -Infinity : Number(inp.min);
+        const max = inp.max === '' ? Infinity : Number(inp.max);
+        const cur = inp.value.trim() === '' ? NaN : Number(inp.value);
+        let v = Number.isFinite(cur) ? cur + dir * step : (Number.isFinite(min) ? min : 0);
+        v = Math.min(max, Math.max(min, v));
+        if (String(v) === inp.value) return;
+        inp.value = v;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      return b;
+    };
+    inp.parentNode.insertBefore(wrap, inp);
+    wrap.append(mk('−', -1), inp, mk('＋', 1));
+  }
+  const addSteppers = (root) => root.querySelectorAll('input[type=number]').forEach(addStepper);
+
+  // スマホでカード型になる表（.stack-table）: 各セルに見出しの文字を項目名として付ける
+  function labelStackTables(root) {
+    const tables = [...root.querySelectorAll('table.stack-table')];
+    if (root.matches && root.matches('table.stack-table')) tables.push(root);
+    tables.forEach((t) => {
+      const heads = [...t.querySelectorAll(':scope > thead th')].map((th) => th.textContent.trim());
+      t.querySelectorAll(':scope > tbody > tr').forEach((tr) => {
+        const cells = [...tr.children];
+        if (cells.length === 1) return; // 詳細の行（colspan）
+        cells.forEach((td, k) => {
+          if (td.hasAttribute('data-label')) return;
+          const h = heads[k] || '';
+          if (h === '#' || h === '') { td.dataset.label = ''; if (h === '#') td.classList.add('idx'); } else td.dataset.label = h;
+        });
+      });
+    });
+  }
+  const enhance = (root) => { addSteppers(root); labelStackTables(root); };
+  enhance(document);
+  new MutationObserver((muts) => {
+    for (const m of muts) m.addedNodes.forEach((n) => {
+      if (n.nodeType !== 1) return;
+      if (n.matches('input[type=number]')) addStepper(n); else enhance(n.closest('table') || n);
+    });
+  }).observe(document.body, { childList: true, subtree: true });
+
+  $('run').onclick = run;
+  checkDeck();
+  run();
+})();
+</script>
+</body>
+</html>
